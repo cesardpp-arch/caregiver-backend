@@ -4,7 +4,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.api.v1.invoices import calculate_invoice_number, create_invoice_from_report, invoice_detail, list_invoices
-from app.models.tables import Base, User, Caregiver, Client, Shift, ShiftCalc, PayRule, Invoice, InvoiceItem
+from app.api.v1.admin_reports import payroll_summary
+from app.models.tables import Base, User, Caregiver, Client, Shift, ShiftCalc, PayRule, Invoice, InvoiceItem, Holiday
 
 
 class InvoiceGenerationTests(unittest.TestCase):
@@ -23,9 +24,11 @@ class InvoiceGenerationTests(unittest.TestCase):
             db.add(user)
             db.flush()
 
-            client = Client(name="Test Client", bill_day=20.0, bill_night=15.0, active=1)
+            client = Client(name="Test Client", bill_day=20.0, bill_night=15.0, active=1, timezone="UTC", holiday_bill_multiplier=1.5)
             db.add(client)
             db.flush()
+
+            db.add(Holiday(date="2024-01-01", name="New Year", multiplier_pay=1.5))
 
             caregiver = Caregiver(user_id=user.user_id, name="Test Caregiver", active=1)
             db.add(caregiver)
@@ -69,6 +72,27 @@ class InvoiceGenerationTests(unittest.TestCase):
             db.add(shift_calc)
             db.commit()
 
+            summary = payroll_summary(
+                from_date="2024-01-01", from_time="00:00",
+                to_date="2024-01-01", to_time="23:59",
+                caregiver_id=None, client_id=client.client_id,
+                user=User(role="ADMIN"), db=db,
+            )
+            self.assertEqual(summary[0]["bill_total"], 240.0)
+
+            holiday = db.query(Holiday).filter(Holiday.date == "2024-01-01").one()
+            holiday.multiplier_bill = 1.2
+            db.flush()
+            explicit_summary = payroll_summary(
+                from_date="2024-01-01", from_time="00:00",
+                to_date="2024-01-01", to_time="23:59",
+                caregiver_id=None, client_id=client.client_id,
+                user=User(role="ADMIN"), db=db,
+            )
+            self.assertEqual(explicit_summary[0]["bill_total"], 192.0)
+            holiday.multiplier_bill = None
+            db.flush()
+
             result = create_invoice_from_report(
                 client_id=client.client_id,
                 from_date="2024-01-01",
@@ -88,6 +112,7 @@ class InvoiceGenerationTests(unittest.TestCase):
             self.assertEqual(len(items), 1)
             self.assertEqual(items[0].shift_id, shift.shift_id)
             self.assertEqual(invoice.status, "FINALIZED")
+            self.assertEqual(invoice.total_amount, 240.0)
 
     def test_invoice_detail_includes_caregiver_summary_and_detail_rows(self):
         engine = create_engine("sqlite:///:memory:")

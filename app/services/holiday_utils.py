@@ -9,7 +9,7 @@ from app.models.tables import Holiday, Client
 def load_holiday_map(db: Session, client_id: int) -> Dict[str, Dict[str, float]]:
     """
     Returns dict keyed by 'YYYY-MM-DD' (local date) with keys 'bill' and/or 'pay'.
-    Client-specific rows override globals for the same date.
+    Client-specific rows override globals; missing bill rates use the client's default.
     """
     m: Dict[str, Dict[str, float]] = {}
 
@@ -44,6 +44,11 @@ def load_holiday_map(db: Session, client_id: int) -> Dict[str, Dict[str, float]]
             m[key]['bill'] = float(r.multiplier_bill)
         if r.multiplier_pay is not None:
             m[key]['pay'] = float(r.multiplier_pay)
+
+    client = db.query(Client).filter(Client.client_id == client_id).first()
+    if client is not None and client.holiday_bill_multiplier is not None:
+        for multipliers in m.values():
+            multipliers.setdefault('bill', float(client.holiday_bill_multiplier))
     return m
 
 # ---- Local date slicer ----
