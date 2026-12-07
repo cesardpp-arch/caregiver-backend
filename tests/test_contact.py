@@ -17,14 +17,14 @@ class ContactInquiryTests(unittest.TestCase):
             message="Please contact me about home care.",
         )
 
-        with patch("app.api.v1.contact.settings.CONTACT_INQUIRY_EMAIL", "angelsathomeal@gmail.com"), patch(
+        with patch("app.api.v1.contact.settings.CONTACT_INQUIRY_EMAIL", "contact@angelsathomeal.com"), patch(
             "app.api.v1.contact.urlopen", return_value=response
         ) as mocked_urlopen:
             result = submit_contact_inquiry(inquiry)
 
         request = mocked_urlopen.call_args.args[0]
         payload = json.loads(request.data.decode("utf-8"))
-        self.assertIn("angelsathomeal@gmail.com", unquote(request.full_url))
+        self.assertIn("contact@angelsathomeal.com", unquote(request.full_url))
         self.assertEqual(payload["email"], "taylor@example.com")
         self.assertEqual(payload["phone"], "2055550100")
         self.assertEqual(payload["message"], "Please contact me about home care.")
